@@ -141,3 +141,52 @@ test('concurrent imports serialize and EXIF orientation is applied to dimensions
   assert.equal(image.width, 280);
   assert.equal(image.height, 400);
 });
+const { createRemote } = require('../library-remote.cjs');
+
+test('public posts require the reviewed author, image and unlabelled source on every refresh', async t => {
+  const { dir, file } = await fixture(t);
+  const did = 'did:plc:test';
+  const row = {
+    width: 400, height: 280, artist: 'Test', evidence: 'Test-only record',
+    uri: 'at://' + did + '/app.bsky.feed.post/abc',
+    thumb: 'https://cdn.bsky.app/img/feed_thumbnail/plain/' + did + '/test',
+    fullsize: 'https://cdn.bsky.app/img/feed_fullsize/plain/' + did + '/test'
+  };
+  const catalog = path.join(dir, 'remote.json');
+  await fs.writeFile(catalog, JSON.stringify([row]));
+  const live = { uri: row.uri, author: { did }, embed: { images: [row] } };
+  let posts = [live], images = 0;
+  const bytes = await fs.readFile(file);
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.redirect, 'error');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.cache, 'no-store');
+    if (String(url).startsWith('https://api.bsky.app/xrpc/app.bsky.feed.getPosts?')) {
+      return Response.json({ posts });
+    }
+    assert.ok([row.thumb, row.fullsize].includes(url));
+    images++;
+    return new Response(bytes, { headers: { 'Content-Type': 'image/png' } });
+  });
+  const remote = createRemote(dir);
+  const [item] = remote.list();
+  const response = await remote.response(item.id, 'full');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('Cache-Control'), 'private, no-store');
+  assert.deepEqual(Buffer.from(await response.arrayBuffer()), bytes);
+  assert.equal((await remote.report()).loaded, 1);
+  const before = images;
+  for (const changes of [
+    [],
+    [{ ...live, author: { did: 'did:plc:other' } }],
+    [{ ...live, labels: [{ val: 'unavailable' }] }],
+    [{ ...live, embed: { images: [{ ...row, fullsize: row.fullsize + 'edited' }] } }]
+  ]) {
+    posts = changes;
+    await remote.refresh();
+    assert.equal((await remote.response(item.id, 'thumb')).status, 404);
+  }
+  assert.equal(images, before);
+  await fs.writeFile(catalog, JSON.stringify([{...row, fullsize:'https://example.com/not-a-bluesky-image'}]));
+  assert.throws(() => createRemote(dir));
+});

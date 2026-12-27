@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YaoiGram</title><link rel="stylesheet" href="style.css"></head>
+<body><svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="paints"></defs></svg>
+<div id="vista"></div>
+<div id="app">
+<header><div class="brand"><img src="heart.svg" alt="">YaoiGram</div>
+<div id="history"></div>
+<label class="search"><input id="search" type="search" aria-label="Search artwork" placeholder="Search by artist, title, character or tag"></label>
+<div id="utils"></div></header>
+<div id="toolbar" role="toolbar" aria-label="Gallery commands"></div>
+<div class="workspace">
+<nav aria-label="Library" id="nav"></nav>
+<main><div class="section"><h1 id="heading">For you</h1><span id="count" aria-live="polite"></span><button id="clear" data-act="clear" hidden>Clear filters</button><div id="order"></div></div>
+<div id="scroll" tabindex="0" aria-label="Artwork"><div id="wall">Opening library…</div></div></main>
+</div>
+<footer><div id="selection"></div><div id="actions"></div><label class="sizing">Size <input type="range" id="size" min="155" max="490" step="5" aria-label="Thumbnail size"></label></footer></div>
+<section id="viewer" aria-label="Image viewer" tabindex="-1" hidden>
+<div id="stage"><img id="full" draggable="false" alt=""><div id="loading" role="status"></div></div>
+<div id="vtop"></div><div id="vbar"></div><div id="strip" hidden></div>
+</section>
+<dialog id="modal" aria-labelledby="dialogTitle"><form id="form"></form></dialog>
+<div id="notice" role="status" hidden></div>
+<script src="feed.js"></script><script src="icons.js"></script><script src="app.js"></script><script src="dialogs.js"></script><script src="viewer.js"></script>
+</body></html>
