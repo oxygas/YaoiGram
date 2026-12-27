@@ -1441,3 +1441,69 @@ body[data-theme='Dark Aero'] ::-webkit-scrollbar-thumb {
   justify-content: space-between;
   font-size: 0.9em;
 }
+
+.tasteWeights {
+  display: grid;
+  grid-template-columns: minmax(115px, 1.05fr) minmax(100px, 1fr) 40px 60px;
+  gap: 7px 10px;
+  align-items: center;
+  font-variant-numeric: tabular-nums;
+}
+.fields .tasteWeights h3 {
+  grid-column: span 2;
+  margin: 4px 0;
+}
+.tasteWeights :is(output, small, span) {
+  text-align: right;
+}
+.tasteWeights input {
+  width: 100%;
+}
+.settings [data-panel='For you'] .field {
+  margin-top: 16px;
+}
+.settings [data-panel='For you'] p {
+  font-size: 13px;
+}
+.exclusion,
+.discoveryQuery label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+}
+.exclusion {
+  padding: 5px 0;
+}
+.discoveryQuery {
+  border-top: 1px solid var(--rule);
+  padding: 10px 0;
+}
+.discoveryQuery label {
+  font-weight: 600;
+}
+.discoveryQuery input {
+  width: 80%;
+  font-weight: 400;
+}
+.discoveryQuery .links {
+  justify-content: flex-end;
+}
+.discoveryQuery .command {
+  min-width: 52px;
+}
+#nav [data-act='discover'] .ico {
+  color: var(--accent);
+}
+.menu .fields {
+  overflow: auto;
+}
+.menu button.command {
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 760px) {
+  #vtop [data-act='original'] {
+    display: none;
+  }
+}

@@ -35,7 +35,47 @@ pub fn valid(p: &Value) -> bool {
                 && ids(&v["ids"])
         })
     });
+    let discovery = [
+        "notInterested",
+        "favorites",
+        "ignoredVotes",
+        "ignoredSaves",
+        "ignoredFavorites",
+    ]
+    .iter()
+    .all(|key| obj.get(*key).is_none_or(ids))
+        && ["mutedArtists", "mutedCharacters"].iter().all(|key| {
+            obj.get(*key).is_none_or(|value| {
+                value.as_array().is_some_and(|names| {
+                    names
+                        .iter()
+                        .all(|name| name.as_str().is_some_and(|s| s.chars().count() <= 8192))
+                })
+            })
+        })
+        && obj.get("weights").is_none_or(|w| {
+            w.is_null()
+                || w.as_array().is_some_and(|values| {
+                    values.len() == 6
+                        && values.iter().any(|v| v.as_u64().unwrap_or(0) > 0)
+                        && values.iter().all(|v| v.as_u64().is_some_and(|i| i <= 100))
+                })
+        })
+        && obj.get("hints").is_none_or(|v| {
+            v.as_object()
+                .is_some_and(|o| o.values().all(|x| matches!(x.as_i64(), Some(-1 | 1))))
+        })
+        && obj.get("engagement").is_none_or(|v| {
+            v.as_object().is_some_and(|map| {
+                map.values().all(|stat| {
+                    stat["full"].is_boolean()
+                        && stat["visits"].as_u64().is_some()
+                        && stat["seconds"].as_u64().is_some()
+                })
+            })
+        });
     lists
+        && discovery
         && albums
         && p["votes"]
             .as_object()
@@ -71,6 +111,7 @@ pub fn valid(p: &Value) -> bool {
             "strip",
             "offline",
             "personalize",
+            "trackViews",
             "askDownload",
         ]
         .iter()
@@ -93,6 +134,11 @@ mod tests {
         for (key, val) in [
             ("votes", json!({"a":9})),
             ("saved", Value::Null),
+            ("weights", json!([0, 0, 0, 0, 0, 0])),
+            ("weights", json!([1, 2, 3])),
+            ("mutedArtists", json!([false])),
+            ("hints", json!({"x":42})),
+            ("engagement", json!({"x":{"full":"maybe"}})),
             ("downloadDir", json!("../tmp")),
             ("explore", json!(101)),
             ("personalize", json!("yes")),

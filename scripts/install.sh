@@ -19,6 +19,9 @@ if [[ ! -f "$icon" ]]; then icon=assets/icon.png; fi
 install -m 644 "$icon" "$destination/icon.png"
 install -m 755 target/release/yaoigram "$destination/yaoigram.new"
 mv -f "$destination/yaoigram.new" "$destination/yaoigram"
+if [[ -x qa-data/vision-env/bin/python && -d node_modules/sharp ]]; then
+  bash scripts/install-vision.sh
+fi
 install -m 755 scripts/uninstall.sh "$destination/uninstall"
 cat >"$entry" <<ENTRY
 [Desktop Entry]

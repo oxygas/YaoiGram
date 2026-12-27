@@ -45,7 +45,13 @@ async function run() {
               case 'refresh':
                 return { items: entries, prefs, defaultDownloadDir: '/default' }
               case 'learn':
-                return { a2: { score: 1, novelty: 0.4, reason: 'test' } }
+                return {
+                  predictions: Object.keys(args.value.votes).length
+                    ? { a2: { score: 1, novelty: 0.4, reason: 'test' } }
+                    : {},
+                  indexed: 0,
+                  signals: Object.keys(args.value.votes).length,
+                }
               case 'pickDownloadDir':
                 return '/chosen'
               case 'download':
@@ -80,6 +86,17 @@ async function run() {
     await check('article')
     assert.equal(await n(), '500 pictures')
     assert.ok((await page.locator('article').count()) < 60)
+    const pageStart = await page.evaluate(() => layout.length)
+    assert.equal(pageStart, 80)
+    await page.evaluate(() => {
+      sc.scrollTop = sc.scrollHeight
+    })
+    await page.waitForFunction(() => layout.length > 80)
+    await page.evaluate(() => {
+      sc.scrollTop = 0
+    })
+    await page.waitForFunction(() => wall.querySelector('article[data-id="a0"]'))
+    await act('home')
     await act('download')
     assert.deepEqual(await page.evaluate(() => window.downloads), [{ id: 'a0', permission: false }])
     assert.deepEqual(await page.evaluate(() => s.saved), [])
@@ -168,6 +185,7 @@ async function run() {
     await act('menu')
     await act('edit')
     await input('[name=title]', 'Edited')
+    await page.selectOption('[name=contentReview]', 'Nonsexual')
     await click('button[type=submit]')
     await act('all')
     await key('Control+f')
@@ -187,6 +205,62 @@ async function run() {
     await key('Escape')
     await act('panel')
     await act('panel')
+    await act('home')
+    await act('discover')
+    assert.equal(await page.locator('.discoveryQuery').count(), 4)
+    await input('[name=query-en]', 'Edited')
+    await act('searchHere')
+    assert.equal(await n(), '1 picture')
+    await act('clear')
+    await act('menu')
+    await act('favorite')
+    await act('favorites')
+    assert.equal(await n(), '1 picture')
+    await act('home')
+    await act('menu')
+    await act('why')
+    await check('#modal')
+    await key('Escape')
+    await act('menu')
+    await act('moreLike')
+    assert.equal(await page.evaluate(() => Object.values(s.hints)[0]), 1)
+    await act('menu')
+    await act('uninterested')
+    assert.equal(await n(), '499 pictures')
+    await act('settings')
+    await click('[data-section="For you"]')
+    await act('blocked')
+    await act('unmute')
+    await key('Escape')
+    assert.equal(await n(), '500 pictures')
+    await act('menu')
+    await act('muteArtist')
+    assert.ok(parseInt(await n()) < 499)
+    await act('settings')
+    await click('[data-section="For you"]')
+    await act('blocked')
+    await act('unmute')
+    await key('Escape')
+    await act('settings')
+    await click('[data-section="For you"]')
+    await page.locator('#axis0').fill('46')
+    await click('button[type=submit]')
+    assert.equal(await page.evaluate(() => s.weights[0]), 46)
+    await act('settings')
+    await click('[data-section="For you"]')
+    await act('clearLearning')
+    await click('button[type=submit]')
+    assert.deepEqual(
+      await page.evaluate(() => [
+        s.hints,
+        s.engagement,
+        s.favorites.length,
+        s.saved.length,
+        s.ignoredSaves.length,
+      ]),
+      [{}, {}, 1, 1, 1],
+    )
+
     await act('settings')
     await page.selectOption('[name=theme]', 'Dark Aero')
     assert.equal(await page.getAttribute('body', 'data-theme'), 'Dark Aero')

@@ -1,4 +1,4 @@
-//! A per-library, regularized logistic model. The saved votes are the entire training set.
+//! Regularized logistic regression with bounded confidence per rated or viewed work.
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
@@ -11,7 +11,7 @@ struct Feature {
     precision: f64,
 }
 
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Default)]
 pub struct Estimate {
     score: f64,
     novelty: f64,
@@ -74,19 +74,24 @@ fn vector(row: &Value, keys: &mut HashMap<String, usize>, features: &mut Vec<Fea
     result
 }
 
-fn fit(features: &mut [Feature], labels: &[f64]) {
+fn fit(features: &mut [Feature], labels: &[(f64, f64)]) {
     let mut logits = vec![0_f64; labels.len()];
     // One coordinate at a time, using the 1/4 upper bound on logistic curvature.
     // The unit L2 prior keeps even an all-positive first session finite.
     for f in features.iter_mut() {
-        f.precision = 1. + 0.25 * f.examples.iter().map(|(_, x)| x * x).sum::<f64>();
+        f.precision = 1.
+            + 0.25
+                * f.examples
+                    .iter()
+                    .map(|&(i, x)| labels[i].1 * x * x)
+                    .sum::<f64>();
     }
     for _ in 0..32 {
         let mut largest = 0_f64;
         for f in features.iter_mut().filter(|f| !f.examples.is_empty()) {
             let mut gradient = f.weight;
             for &(i, x) in &f.examples {
-                gradient += x * (1. / (1. + (-logits[i]).exp()) - labels[i]);
+                gradient += labels[i].1 * x * (1. / (1. + (-logits[i]).exp()) - labels[i].0);
             }
             let step = gradient / f.precision;
             largest = largest.max(step.abs());
@@ -134,7 +139,72 @@ fn predict(row: Vector, features: &[Feature]) -> Estimate {
     }
 }
 
+pub fn signals(f: &Value) -> HashMap<String, f64> {
+    let mut out = HashMap::new();
+    if f["trackViews"] == true && f["private"] != true {
+        if let Some(views) = f["engagement"].as_object() {
+            for (id, stat) in views {
+                let visits = stat["visits"].as_u64().unwrap_or(0);
+                let time = stat["seconds"].as_u64().unwrap_or(0);
+                if visits == 0 || time < 4 {
+                    continue;
+                }
+                let repeated = visits.saturating_sub(1).min(4) as f64 * 0.012;
+                let fullscreen = if stat["full"] == true { 0.025 } else { 0. };
+                out.insert(
+                    id.clone(),
+                    (time.min(90) as f64 / 1500. + repeated + fullscreen).min(0.12),
+                );
+            }
+        }
+    }
+    for (field, strength) in [("saved", 0.55), ("favorites", 1.2)] {
+        for id in f[field]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+        {
+            out.insert(id.to_owned(), strength);
+        }
+    }
+    for field in ["votes", "hints"] {
+        for (id, value) in f[field].as_object().into_iter().flatten() {
+            match value.as_i64() {
+                Some(-1) => {
+                    out.insert(id.clone(), -1.4);
+                }
+                Some(1) => {
+                    let strength = out.entry(id.clone()).or_default();
+                    if *strength >= 0. {
+                        *strength = (*strength + 1.).min(1.6);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    for id in f["notInterested"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        out.insert(id.to_owned(), -1.25);
+    }
+    for id in f["hidden"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+    {
+        out.remove(id);
+    }
+    out
+}
+
 pub fn train(items: &[Value], feedback: &Value) -> HashMap<String, Estimate> {
+    let strengths = signals(feedback);
     let hidden: HashSet<_> = feedback["hidden"]
         .as_array()
         .into_iter()
@@ -158,15 +228,14 @@ pub fn train(items: &[Value], feedback: &Value) -> HashMap<String, Estimate> {
     for (id, row) in &mut vectors {
         // Ubiquitous tags have no discriminative power.
         row.retain(|&(index, _)| features[index].documents < count);
-        let target = match feedback["votes"][*id].as_i64() {
-            Some(1) => 1.,
-            Some(-1) => 0.,
-            _ => continue,
+        let Some(&strength) = strengths.get(*id) else {
+            continue;
         };
+        let target = if strength > 0. { 1. } else { 0. };
         for &(index, x) in row.iter() {
             features[index].examples.push((labels.len(), x));
         }
-        labels.push(target);
+        labels.push((target, strength.abs()));
     }
     if labels.is_empty() {
         return HashMap::new();
@@ -202,6 +271,23 @@ mod tests {
         }
     }
     #[test]
+    fn explicit_feedback_overrides_or_outweighs_passive_evidence() {
+        let mut input =
+            json!({"trackViews":true,"engagement":{"a":{"seconds":400,"visits":12,"full":true}}});
+        let passive = signals(&input)["a"];
+        assert!(passive > 0. && passive <= 0.12);
+        input["private"] = json!(true);
+        assert!(signals(&input).is_empty());
+        input["saved"] = json!(["a"]);
+        assert!(signals(&input)["a"] > passive * 4.);
+        input["favorites"] = json!(["a"]);
+        assert!(signals(&input)["a"] > 1.);
+        input["votes"] = json!({"a":-1});
+        assert!(signals(&input)["a"] < 0.);
+        input["hidden"] = json!(["a"]);
+        assert!(signals(&input).is_empty());
+    }
+    #[test]
     fn single_rating_reversal_removal_and_hidden_feedback() {
         let items = vec![
             json!({"id":"a","characters":"A & B","tags":["art"]}),
@@ -214,10 +300,6 @@ mod tests {
             assert_eq!(result["c"].score, 0.);
         }
         assert!(train(&items, &json!({"votes":{"a":1},"hidden":["a"]})).is_empty());
-        assert!(train(
-            &items,
-            &json!({"saved":["a"],"recent":["a"],"votes":{"other":1}})
-        )
-        .is_empty());
+        assert!(train(&items, &json!({"recent":["a"],"votes":{"other":1}})).is_empty());
     }
 }

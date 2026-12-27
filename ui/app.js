@@ -32,6 +32,7 @@ const titles = {
   all: 'All artwork',
   saved: 'Saved',
   liked: 'Liked',
+  favorites: 'Favorites',
   recent: 'Recently viewed',
   mine: 'My submissions',
   disliked: 'Disliked',
@@ -152,7 +153,9 @@ function nav() {
   $('nav').innerHTML =
     '<div class="navhead">Library</div>' +
     entry('home', 'home', 'For you', 'blue') +
+    entry('discover', 'search', 'Discover') +
     entry('all', 'gallery', 'All artwork') +
+    entry('favorites', 'heart', 'Favorites', 'rose', s.favorites.length) +
     entry('saved', 'save', 'Saved', 'rose', s.saved.length) +
     entry('liked', 'like', 'Liked', 'blue', Object.values(s.votes).filter((x) => x === 1).length) +
     entry('recent', 'recent', 'Recently viewed') +
@@ -245,11 +248,17 @@ function card(p) {
   }
   return node
 }
+const pageSize = 80
+let pageEnd = pageSize
 function paint() {
   frame = 0
   const film = s.layout === 'film'
   const a = (film ? sc.scrollLeft : sc.scrollTop) - 350,
     b = a + (film ? sc.clientWidth : sc.clientHeight) + 700
+  if (layout.length < rows.length && b + 450 >= (film ? sc.scrollWidth : sc.scrollHeight)) {
+    pageEnd += pageSize
+    return arrange(film ? sc.scrollLeft : sc.scrollTop, true)
+  }
   const visible = layout.filter((p) => (film ? p.x + p.w > a && p.x < b : p.y + p.h > a && p.y < b))
   const old = new Map([...wall.querySelectorAll('article')].map((n) => [n.dataset.id, n]))
   for (const p of visible) {
@@ -264,9 +273,9 @@ function paint() {
   }
   for (const el of old.values()) if (!el.contains(document.activeElement)) el.remove()
 }
-function arrange(offset = s.scroll) {
+function arrange(offset = s.scroll, append = false) {
   layout = []
-  wall.replaceChildren()
+  if (!append) wall.replaceChildren()
   wall.className = s.layout
   const w = sc.clientWidth,
     h = sc.clientHeight,
@@ -284,6 +293,7 @@ function arrange(offset = s.scroll) {
       : {
           saved: 'Use Save under a picture to keep it here.',
           liked: 'Like a picture to find it here.',
+          favorites: 'Open More actions under a picture and choose Add to favorites.',
           recent: s.private ? 'Private viewing is on.' : 'Open a picture to add it here.',
           disliked: 'Pictures you dislike will appear here.',
           hidden: 'Use More actions to hide a picture.',
@@ -307,7 +317,7 @@ function arrange(offset = s.scroll) {
     return
   }
   let edge = gap
-  rows.forEach((item, index) => {
+  rows.slice(0, pageEnd).forEach((item, index) => {
     let i = index % cols
     if (s.layout === 'masonry') i = heights.indexOf(Math.min(...heights))
     let width = cw,
@@ -334,6 +344,10 @@ function arrange(offset = s.scroll) {
   })
   wall.style.width = (film ? edge : w) + 'px'
   wall.style.height = (film ? h : Math.max(...heights)) + 'px'
+  if (offset > (film ? edge - w : Math.max(...heights) - h) && pageEnd < rows.length) {
+    pageEnd += pageSize
+    return arrange(offset, true)
+  }
   sc.scrollLeft = film ? offset : 0
   sc.scrollTop = film ? 0 : offset
   paint()
@@ -341,7 +355,8 @@ function arrange(offset = s.scroll) {
 function render(offset = s.scroll, keepOrder = false) {
   appearance()
   nav()
-  const sorted = feed(items, s, predictions, previous)
+  if (!offset && !keepOrder) pageEnd = pageSize
+  const sorted = feed(items, s, predictions, previous, profile)
   if (keepOrder) {
     const position = new Map(rows.map((item, i) => [item.id, i]))
     sorted.sort((a, b) => (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity))
@@ -367,6 +382,11 @@ function render(offset = s.scroll, keepOrder = false) {
 function locate(id) {
   s.selected = id
   selection()
+  const index = rows.findIndex((x) => x.id === id)
+  if (index >= pageEnd) {
+    pageEnd = Math.ceil((index + 1) / pageSize) * pageSize
+    arrange(s.scroll, true)
+  }
   const el = layout.find((p) => p.item.id === id)
   if (!el) return
   if (s.layout === 'film') sc.scrollLeft = el.x - (sc.clientWidth - el.w) / 2
@@ -396,12 +416,18 @@ function travel(from, to) {
 }
 function learn() {
   const version = ++generation
-  predictions = {}
+  if (!s.personalize) {
+    predictions = {}
+    report = {}
+  }
   training = training
     .then(async () => {
-      if (version !== generation || !s.personalize || !Object.keys(s.votes).length) return
-      const next = await invoke('learn', { votes: s.votes, hidden: s.hidden })
-      if (version === generation) predictions = next || {}
+      if (version !== generation || !s.personalize) return
+      const next = await invoke('learn', feedback())
+      if (version === generation) {
+        report = next?.predictions ? next : {}
+        predictions = next?.predictions || next || {}
+      }
     })
     .catch(fail)
   return training
@@ -409,6 +435,7 @@ function learn() {
 async function reload(reset = false, refresh = false) {
   const data = await invoke(refresh ? 'refresh' : 'load')
   defaultDownloadDir = data.defaultDownloadDir || 'System Downloads'
+  profile = data.profile || {}
   items = data.items
   references = data.references
   if (data.warning) notify(data.warning, 8000)
@@ -455,10 +482,12 @@ async function sync(action) {
           result.near.length +
           ' similar · ' +
           result.errors.length +
-          ' unreadable'
+          ' unreadable' +
+          (result.indexed === false ? ' · Visual indexing unavailable for new pictures' : '')
+        if (result.added) notify(msg + ' · Use Edit details to include new artwork in For you.', 6500)
         if (result.errors.length || result.near.length)
           message('Import results', msg, [...result.near, ...result.errors].join('\n'))
-        else notify(msg)
+        else if (!result.added) notify(msg)
       } else
         notify(
           'Restored preferences and ' +
@@ -474,7 +503,9 @@ async function sync(action) {
 }
 function react(action, id) {
   change(s, id, action)
-  if (action !== 'save') learn()
+  const ignored = action === 'save' ? 'ignoredSaves' : 'ignoredVotes'
+  s[ignored] = (s[ignored] || []).filter((v) => v !== id)
+  learn()
   ping()
   if (viewing) {
     viewerControls()
@@ -525,6 +556,7 @@ async function act(action, el) {
   }
   if (action === 'fullscreen') {
     fullscreen = await invoke('fullscreen')
+    if (viewing) watchVisibility()
     return
   }
   if (action === 'panel') {

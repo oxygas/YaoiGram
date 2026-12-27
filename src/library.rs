@@ -245,6 +245,12 @@ fn patch_metadata(row: &mut Value, patch: &Value) -> Result<()> {
             row[key] = json!(value);
         }
     }
+    if let Some(review) = patch["contentReview"].as_str() {
+        if !matches!(review, "Unreviewed" | "Nonsexual" | "Mature · adults only") {
+            return Err("Choose a valid review status.".into());
+        }
+        row["contentReview"] = json!(review);
+    }
     if let Some(flag) = patch["descriptive"].as_bool() {
         row["descriptive"] = json!(flag);
     }

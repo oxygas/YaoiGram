@@ -31,6 +31,7 @@ const options = (key, values, value) =>
 function show(title, content, submit = '', handler = null, cls = '') {
   if (viewing) {
     stopPlay()
+    pauseWatch()
     reveal()
   }
   const form = $('form')
@@ -144,19 +145,28 @@ const metadata = {
 function edit(x) {
   show(
     'Edit artwork',
-    Object.entries(metadata)
-      .map(([k, label]) =>
-        field(
-          label,
-          input(
-            k,
-            k === 'tags' ? x.tags.join(', ') : x[k],
-            ['profile', 'source'].includes(k) ? 'url' : 'text',
-            k === 'title' ? 'required' : '',
+    field(
+      'For you',
+      options(
+        'contentReview',
+        ['Unreviewed', 'Nonsexual', 'Mature · adults only'],
+        x.contentReview || 'Unreviewed',
+      ),
+    ) +
+      '<p>Only mark mature artwork for recommendations when every character is clearly an adult.</p>' +
+      Object.entries(metadata)
+        .map(([k, label]) =>
+          field(
+            label,
+            input(
+              k,
+              k === 'tags' ? x.tags.join(', ') : x[k],
+              ['profile', 'source'].includes(k) ? 'url' : 'text',
+              k === 'title' ? 'required' : '',
+            ),
           ),
-        ),
-      )
-      .join(''),
+        )
+        .join(''),
     'Save details',
     async (data) => {
       data.tags = data.tags
@@ -264,8 +274,6 @@ function settings() {
     'Midnight Aqua',
     'Dark Aero',
   ]
-  const votes = items.filter((x) => s.votes[x.id] && !s.hidden.includes(x.id))
-  const likes = votes.filter((x) => s.votes[x.id] === 1).length
   const sections = {
     Appearance:
       field('Theme', options('theme', themes, s.theme)) +
@@ -274,17 +282,7 @@ function settings() {
       check('captions', 'Show artists under pictures') +
       check('motion', 'Use animations') +
       check('sound', 'Play a water drop when rating or saving'),
-    'For you':
-      check('personalize', 'Learn from my Likes and Dislikes') +
-      '<p>' +
-      likes +
-      ' liked · ' +
-      (votes.length - likes) +
-      ' disliked</p>' +
-      '<p>Your computer learns which tags, moods, artists, characters and fandoms you like together. Rate a picture again to remove your vote. Hidden pictures, bookmarks and viewing history are excluded from training.</p>' +
-      field('Explore new interests', input('explore', s.explore, 'range', 'min="0" max="100" step="5"')) +
-      '<div class="rangeEnds"><span>Familiar</span><span>Adventurous</span></div>' +
-      '<p>Press Ctrl+R for a fresh selection from your library.</p>',
+    'For you': preferenceFields(),
     Downloads:
       '<h3>Download folder</h3><p id="folderPath" aria-live="polite">' +
       esc(s.downloadDir || defaultDownloadDir) +
@@ -337,7 +335,22 @@ function settings() {
     '<div class="settingsTabs" role="group" aria-label="Settings sections">' + tabs + '</div>' + panels,
     'Apply settings',
     async (data) => {
-      for (const key of ['sound', 'captions', 'motion', 'private', 'offline', 'personalize', 'askDownload'])
+      const weights = axisNames.map((_, i) => Number(data['axis' + i]))
+      if (!weights.some((v) => v > 0)) {
+        settingsSection('For you')
+        throw Error('Set at least one weight above zero.')
+      }
+      s.weights = weights
+      for (const key of [
+        'sound',
+        'captions',
+        'motion',
+        'private',
+        'offline',
+        'personalize',
+        'askDownload',
+        'trackViews',
+      ])
         s[key] = !!data[key]
       s.interval = Math.max(2, Math.min(+data.interval, 3600))
       s.theme = data.theme
@@ -351,6 +364,9 @@ function settings() {
     'wide settings',
   )
   const form = $('form').elements
+  axisNames.forEach(
+    (_, i) => ($('axis' + i).oninput = (e) => ($('amount' + i).textContent = e.target.value)),
+  )
   form.interval.oninvalid = () => settingsSection('Appearance')
   form.theme.onchange = () => (document.body.dataset.theme = form.theme.value)
   modal.addEventListener('close', () => (document.body.dataset.theme = s.theme), { once: true })
@@ -406,7 +422,7 @@ function sources() {
           [...handles].map(([url, name]) => web(url, name)).join('') +
           '</div></details>'
         : '') +
-      '<h3>Personal submissions</h3><p>Add local files, then use Edit details to credit the artist. Personal submissions stay separate from the curated count.</p>' +
+      '<h3>Personal submissions</h3><p>Add local files, then use Edit details to credit the artist. Personal submissions stay out of For you until you review them in Edit details.</p>' +
       (references
         ? '<p>Your four Pinterest references are in a private folder. They are outside the reviewed collection.</p>'
         : '') +
@@ -437,12 +453,14 @@ function help() {
     'Keyboard shortcuts',
     '<dl>' +
       keys.map(([k, v]) => '<dt><kbd>' + k + '</kbd></dt><dd>' + v + '</dd>').join('') +
-      '</dl><h3>For you</h3><p>Your Likes and Dislikes train a local model that learns which combinations of artists, tags, moods and fandoms you prefer. Control personalization in Settings. Click the rating again to clear it. Save keeps a picture in Saved without changing your ratings.</p><p>Refresh reloads the library and mixes the order. It draws from reviewed works and your imports. Your ratings stay on this computer.</p>',
+      '</dl><h3>For you</h3><p>The local model learns from ratings, favorites, saves and optional view signals. Open More actions on a picture to explain a match or change what you see. Control personalization in Settings. Click the rating again to clear it. Save keeps a picture in Saved without changing your ratings.</p><p>Refresh reloads the library and mixes the order. It draws from reviewed works and your imports. Your ratings stay on this computer.</p>',
   )
 }
 function dialogAction(action, el) {
   const x = current()
   switch (action) {
+    default:
+      return preferenceAction(action, el)
     case 'dismiss':
       modal.close()
       break
@@ -489,7 +507,8 @@ function dialogAction(action, el) {
     case 'menu':
       show(
         x.title,
-        textBtn('info', 'Artwork details', 'info') +
+        recommendationButtons(x) +
+          textBtn('info', 'Artwork details', 'info') +
           textBtn('collect', 'Add to collection', 'album') +
           (!x.curated ? textBtn('edit', 'Edit details', 'edit') : '') +
           web(x.source, 'Original post') +
@@ -511,9 +530,29 @@ function dialogAction(action, el) {
       }
       show(
         'Filter artwork',
-        Object.entries(fields)
-          .map(([k, v]) => field(v, options(k, ['', ...distinct(k)], s.filter[k] || '')))
-          .join('') + textBtn('reset', 'Reset filters'),
+        (s.personalize
+          ? field(
+              'Preference match',
+              '<select name="matchAxis"><option value="">Any</option>' +
+                axisNames
+                  .map(
+                    (v, i) =>
+                      '<option value="' +
+                      i +
+                      '" ' +
+                      (s.filter.matchAxis === String(i) ? 'selected' : '') +
+                      '>' +
+                      esc(v) +
+                      '</option>',
+                  )
+                  .join('') +
+                '</select>',
+            )
+          : '') +
+          Object.entries(fields)
+            .map(([k, v]) => field(v, options(k, ['', ...distinct(k)], s.filter[k] || '')))
+            .join('') +
+          textBtn('reset', 'Reset filters'),
         'Show results',
         (data) => {
           s.filter = data

@@ -1,4 +1,5 @@
 mod download;
+mod interests;
 mod library;
 mod preferences;
 mod recommend;
@@ -18,6 +19,7 @@ struct Gallery {
     root: PathBuf,
     online: remote::Online,
     writing: Mutex<()>,
+    index: Mutex<Option<interests::Index>>,
 }
 
 fn error(e: impl ToString) -> String {
@@ -81,15 +83,38 @@ fn link(dest: &str) -> Result<Value, String> {
         .map_err(error)?;
     Ok(Value::Null)
 }
+fn refresh_imports(root: &Path) -> bool {
+    let Some(helper) = env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(|p| p.join("vision/tools/vision.cjs")))
+    else {
+        return false;
+    };
+    if !helper.is_file() {
+        return false;
+    }
+    Command::new("flock")
+        .args(["-w", "10"])
+        .arg(root.join(".vision.lock"))
+        .args(["timeout", "180", "node"])
+        .arg(helper)
+        .output()
+        .is_ok_and(|result| result.status.success())
+}
+
 fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Result<Value, String> {
     let root = &db.root;
     let state = root.join("preferences.json");
     let catalog = root.join("library.json");
     match action {
         "learn" => {
-            let mut entries = library::list(root)?;
-            entries.extend(db.online.list());
-            serde_json::to_value(recommend::train(&entries, &v)).map_err(error)
+            let mut cache = db.index.lock().map_err(error)?;
+            if cache.is_none() {
+                let mut entries = library::list(root)?;
+                entries.extend(db.online.list());
+                *cache = Some(interests::Index::load(root, &entries));
+            }
+            serde_json::to_value(cache.as_ref().ok_or("Index unavailable")?.rank(&v)).map_err(error)
         }
         "pickDownloadDir" => {
             let default = download::default_dir(app)?;
@@ -103,8 +128,11 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
         "load" | "refresh" => {
             let mut entries = library::list(root)?;
             entries.extend(db.online.list());
+            let index = interests::Index::load(root, &entries);
+            let profile = index.profile().clone();
+            *db.index.lock().map_err(error)? = Some(index);
             Ok(
-                json!({"items":entries,"defaultDownloadDir":download::default_dir(app).ok(),"prefs":read(&state)?,"warning":db.online.warning,"references":root.join("Pinterest").is_dir()}),
+                json!({"items":entries,"profile":profile,"defaultDownloadDir":download::default_dir(app).ok(),"prefs":read(&state)?,"warning":db.online.warning,"references":root.join("Pinterest").is_dir()}),
             )
         }
         "url" => link(v.as_str().unwrap_or_default()),
@@ -139,12 +167,19 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
                 return Ok(Value::Null);
             };
             let _guard = db.writing.lock().map_err(error)?;
-            library::import_files(root, files.lines().map(PathBuf::from).collect(), |i, n| {
-                let _ = app.emit("indexing", (i, n));
-            })
+            let mut result =
+                library::import_files(root, files.lines().map(PathBuf::from).collect(), |i, n| {
+                    let _ = app.emit("indexing", (i, n));
+                })?;
+            drop(_guard);
+            if result["added"].as_u64().unwrap_or_default() > 0 {
+                result["indexed"] = json!(refresh_imports(root));
+            }
+            Ok(result)
         }
         "update" => {
             let _guard = db.writing.lock().map_err(error)?;
+            *db.index.lock().map_err(error)? = None;
             library::update(
                 root,
                 v["id"].as_str().unwrap_or_default().into(),
@@ -255,6 +290,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         root,
         online,
         writing: Mutex::new(()),
+        index: Mutex::new(None),
     });
     let art = db.clone();
     tauri::Builder::default()

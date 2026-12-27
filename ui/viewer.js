@@ -35,6 +35,7 @@ function viewerControls() {
     reactions(x) +
     btn('collect', 'album', 'Add to collection') +
     btn('info', 'info', 'Artwork details') +
+    btn('menu', 'more', 'More actions') +
     (x.source ? btn('original', 'link', 'Original post') : '') +
     btn('fullscreen', 'expand', 'Fullscreen (F11)')
   $('vbar').innerHTML =
@@ -103,6 +104,38 @@ function zoom(r, x = 0, y = 0) {
   transform()
   reveal()
 }
+let watch = null
+function pauseWatch() {
+  if (watch?.start != null) {
+    watch.ms += Math.min(performance.now() - watch.start, 120000)
+    watch.start = null
+  }
+}
+function watchVisibility() {
+  pauseWatch()
+  if (!watch || !viewing || slide || modal.open || document.hidden || !document.hasFocus()) return
+  watch.start = performance.now()
+  if (fullscreen) watch.full = true
+}
+function finishWatch() {
+  pauseWatch()
+  const entry = watch
+  watch = null
+  if (!entry || entry.ms < 2000 || s.private || !s.personalize || !s.trackViews) return
+  const prev = s.engagement[entry.id] || { seconds: 0, visits: 0, full: false }
+  s.engagement[entry.id] = {
+    seconds: Math.min(3600, prev.seconds + Math.min(120, Math.floor(entry.ms / 1000))),
+    visits: Math.min(100, prev.visits + 1),
+    full: prev.full || entry.full,
+  }
+  persist()
+  learn()
+}
+window.addEventListener('blur', pauseWatch)
+window.addEventListener('focus', watchVisibility)
+document.addEventListener('visibilitychange', watchVisibility)
+modal.addEventListener('close', watchVisibility)
+window.addEventListener('pagehide', finishWatch)
 function track() {
   if (!s.private) s.recent = [s.selected, ...s.recent.filter((id) => id !== s.selected)].slice(0, 200)
   persist()
@@ -110,6 +143,7 @@ function track() {
 function view(id, play = false) {
   const x = rows.find((o) => o.id === id)
   if (!x) return
+  finishWatch()
   if (!viewing) before = { id: s.selected, scroll: s.scroll }
   viewing = true
   s.selected = x.id
@@ -133,6 +167,10 @@ function view(id, play = false) {
     $('loading').hidden = true
     fit()
     picture.style.opacity = 1
+    if (s.trackViews && s.personalize && !s.private && !slide && !play) {
+      watch = { id: x.id, ms: 0, start: null, full: false }
+      watchVisibility()
+    }
     prefetch.length = 0
     for (const side of [-1, 1]) {
       const a = rows[rows.indexOf(x) + side]
@@ -152,6 +190,7 @@ function view(id, play = false) {
   if (play && !slide) togglePlay()
 }
 function closeViewer() {
+  finishWatch()
   stopPlay()
   viewing = false
   viewer.hidden = true
@@ -180,6 +219,7 @@ function stopPlay() {
 function togglePlay() {
   if (slide) stopPlay()
   else {
+    finishWatch()
     slide = setInterval(() => step(1, s.shuffle), Math.max(2, s.interval) * 1000)
     viewerControls()
   }
