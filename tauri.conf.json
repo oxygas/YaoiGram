@@ -1,0 +1,33 @@
+{
+  "productName": "YaoiGram",
+  "identifier": "io.github.oxygas.yaoigram",
+  "version": "1.0.0",
+  "build": {
+    "frontendDist": "ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "label": "main",
+        "title": "YaoiGram",
+        "width": 1380,
+        "height": 890,
+        "minWidth": 620,
+        "minHeight": 430,
+        "center": true,
+        "decorations": true,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data: art: http://art.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; frame-src 'none'"
+    }
+  },
+  "bundle": {
+    "active": false,
+    "icon": [
+      "assets/icon.png"
+    ]
+  }
+}

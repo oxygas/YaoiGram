@@ -1,0 +1,11 @@
+node_modules/
+runtime/
+dist/
+qa-data/
+curation/
+reports/*.png
+reports/*.jpg
+reports/*.json
+reports/*.log
+target/
+gen/

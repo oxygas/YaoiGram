@@ -1,0 +1,22 @@
+{
+  "name": "yaoigram",
+  "productName": "YaoiGram",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Offline illustration library for the KDE desktop",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "cargo run --release",
+    "test": "node --test tests/*.test.cjs",
+    "build": "cargo build --release",
+    "install:desktop": "bash scripts/install.sh",
+    "test:ui": "bash scripts/test-ui.sh"
+  },
+  "dependencies": {
+    "sharp": "0.35.6"
+  },
+  "devDependencies": {
+    "axe-core": "4.14.0",
+    "playwright-core": "1.66.1"
+  }
+}
