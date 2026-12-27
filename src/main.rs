@@ -1,5 +1,7 @@
+mod download;
 mod library;
 mod preferences;
+mod recommend;
 mod remote;
 use serde_json::{json, Value};
 use std::{
@@ -84,11 +86,25 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
     let state = root.join("preferences.json");
     let catalog = root.join("library.json");
     match action {
+        "learn" => {
+            let mut entries = library::list(root)?;
+            entries.extend(db.online.list());
+            serde_json::to_value(recommend::train(&entries, &v)).map_err(error)
+        }
+        "pickDownloadDir" => {
+            let default = download::default_dir(app)?;
+            let start = v
+                .as_str()
+                .map(Path::new)
+                .filter(|p| p.is_absolute() && p.is_dir())
+                .unwrap_or(&default);
+            Ok(json!(download::pick(root, start)?))
+        }
         "load" | "refresh" => {
             let mut entries = library::list(root)?;
             entries.extend(db.online.list());
             Ok(
-                json!({"items":entries,"prefs":read(&state)?,"warning":db.online.warning,"references":root.join("Pinterest").is_dir()}),
+                json!({"items":entries,"defaultDownloadDir":download::default_dir(app).ok(),"prefs":read(&state)?,"warning":db.online.warning,"references":root.join("Pinterest").is_dir()}),
             )
         }
         "url" => link(v.as_str().unwrap_or_default()),
@@ -169,7 +185,11 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
             } else {
                 library::restore(root, backup["catalog"].clone())?
             };
-            write(&state, &backup["prefs"])?;
+            // A backup cannot redirect future file writes to another computer's folder.
+            let mut restored = backup["prefs"].clone();
+            restored["downloadDir"] =
+                json!(read(&state)?["downloadDir"].as_str().unwrap_or_default());
+            write(&state, &restored)?;
             Ok(result)
         }
         _ => Err("Unknown command".into()),
@@ -188,6 +208,9 @@ async fn desktop(
         let on = !window.is_fullscreen().map_err(error)?;
         window.set_fullscreen(on).map_err(error)?;
         return Ok(json!(on));
+    }
+    if action == "download" {
+        return download::run(app, db, value).await;
     }
     if action == "refresh" {
         db.online.refresh().await

@@ -1120,3 +1120,324 @@ body[data-theme='Midnight Aqua'] nav {
     background: var(--paper);
   }
 }
+
+/* Tint the lake separately so artwork and its embedded color profile stay untouched. */
+:root:has(body[data-theme='Dark Aero']) {
+  color-scheme: dark;
+  background: #050a11;
+}
+body[data-theme='Dark Aero'] {
+  isolation: isolate;
+  --ink: #eef8ff;
+  --muted: #bbd3e4;
+  --accent: #8de9ff;
+  --rim: #73a7c1;
+  --rule: #405c72;
+  --ice: #102335;
+  --paper: rgba(6, 15, 25, var(--glass));
+  --print: #111d2a;
+  --hover: linear-gradient(#305470, #1a3d59 47%, #0b2e49 51%, #154666);
+  --chrome: linear-gradient(#30495e, #1a3043 16%, #162737 47%, #091521 51%, #0c1c2a 94%, #19354a);
+  --active: linear-gradient(#296283, #174869 47%, #063557 51%, #045379);
+  --edge: inset 0 1px #b7edff45, inset 0 -1px #03090f, 0 1px 3px #0009;
+  color-scheme: dark;
+  color: var(--ink);
+  background: #050a11;
+  accent-color: #52d9fc;
+  scrollbar-color: #658fa9 #09121c;
+}
+body[data-theme='Dark Aero'] #vista {
+  background:
+    linear-gradient(160deg, #12436e, #15527b 20%, #0f293e 45%, #16384d 80%, #16637a),
+    url(lagoon.svg) center/100% 100% no-repeat;
+  background-blend-mode: multiply;
+}
+body[data-theme='Dark Aero'] header {
+  background:
+    radial-gradient(ellipse at 34% -10%, #30b6de42, transparent 45%),
+    linear-gradient(#01132662, #061d3159 45%, #0011229e 49%, #06152399);
+  box-shadow:
+    inset 0 1px #a5faff55,
+    inset 0 -1px #70cdeb88;
+}
+body[data-theme='Dark Aero'] .brand {
+  text-shadow:
+    0 2px 2px #000b,
+    0 0 9px #29bbef88;
+}
+body[data-theme='Dark Aero'] :is(#toolbar, footer, #vtop, #vbar) {
+  background: var(--chrome);
+  color: var(--ink);
+  box-shadow: var(--edge);
+}
+body[data-theme='Dark Aero'] :is(#selection, .now, .caption, .navrow) small {
+  color: var(--muted);
+}
+body[data-theme='Dark Aero'] :is(nav, main) {
+  border-color: #426884;
+  box-shadow:
+    inset 0 1px #92dbff42,
+    0 1px 5px #0007;
+}
+body[data-theme='Dark Aero'] nav {
+  background: linear-gradient(#112437, var(--paper) 55%, #05101ca6);
+}
+body[data-theme='Dark Aero'] main {
+  background: var(--paper);
+}
+body[data-theme='Dark Aero'] .section {
+  background: linear-gradient(#182f43, #0a1928);
+}
+body[data-theme='Dark Aero'] .print {
+  border-color: #47647c;
+  box-shadow:
+    inset 0 1px #99dfff24,
+    0 2px 6px #0008;
+}
+body[data-theme='Dark Aero'] .mat {
+  background: linear-gradient(150deg, #080f19, #050a11);
+  color: var(--muted);
+}
+body[data-theme='Dark Aero'] .print:hover {
+  border-color: #79c9ef;
+  box-shadow:
+    0 0 0 1px #429ad1,
+    0 2px 7px #0009;
+}
+body[data-theme='Dark Aero'] .print.selected {
+  border-color: #b3faff;
+  box-shadow:
+    0 0 0 2px #27bfef,
+    0 0 0 4px #023553,
+    0 2px 10px #021420;
+}
+body[data-theme='Dark Aero'] .print .open:is(:hover, :active) {
+  background: transparent;
+  color: var(--ink);
+  box-shadow: none;
+}
+body[data-theme='Dark Aero'] :is(#viewer, #stage) {
+  color: var(--ink);
+}
+body[data-theme='Dark Aero'] #viewer {
+  background: radial-gradient(ellipse at center, #101d28, #020509);
+}
+body[data-theme='Dark Aero'] #vbar {
+  border-color: var(--rim);
+  box-shadow:
+    inset 0 1px #8bdaff55,
+    0 3px 9px #000a;
+}
+body[data-theme='Dark Aero'] #strip {
+  background: #07131ef7;
+  box-shadow: inset 0 1px #467393;
+}
+body[data-theme='Dark Aero'] dialog {
+  border-color: var(--rim);
+  box-shadow:
+    0 0 0 4px #173343c9,
+    0 12px 40px #000b;
+}
+body[data-theme='Dark Aero'] dialog::backdrop {
+  background: #010711a3;
+}
+body[data-theme='Dark Aero'] .dlgTitle {
+  background: var(--active);
+  box-shadow: var(--edge);
+}
+body[data-theme='Dark Aero'] :is(fieldset, hr) {
+  border-color: var(--rule);
+}
+body[data-theme='Dark Aero'] :is(legend, .fields h3, a, .search svg) {
+  color: var(--accent);
+}
+body[data-theme='Dark Aero'] [role='alert'] {
+  color: #ffb6cd;
+}
+body[data-theme='Dark Aero'] #notice {
+  background: #112c44;
+  border-color: var(--rim);
+  box-shadow: var(--edge);
+}
+body[data-theme='Dark Aero']
+  :is(input:not([type='range'], [type='checkbox'], [type='radio']), select, textarea) {
+  color: var(--ink);
+  background: linear-gradient(#050c14, #0b1926 37%);
+  border-color: var(--rim);
+  box-shadow:
+    inset 0 2px 3px #0009,
+    0 1px #96c5e025;
+  caret-color: var(--accent);
+}
+body[data-theme='Dark Aero'] :is(option, optgroup) {
+  color: var(--ink);
+  background: #101e2b;
+}
+body[data-theme='Dark Aero'] input::placeholder {
+  color: #a7c1d6;
+  opacity: 1;
+}
+body[data-theme='Dark Aero'] input:is([type='range'], [type='checkbox'], [type='radio']) {
+  accent-color: #52d9fc;
+}
+body[data-theme='Dark Aero'] .command {
+  color: var(--ink);
+  background: var(--chrome);
+  border-color: var(--rim);
+  box-shadow: var(--edge);
+}
+body[data-theme='Dark Aero'] button:not(:disabled):hover,
+body[data-theme='Dark Aero'] :is(#toolbar, #vtop, #vbar) button:not(:disabled):hover {
+  background: var(--hover);
+  color: #fff;
+  border-color: #8addff;
+  box-shadow: inset 0 1px #b3f4ff59;
+}
+body[data-theme='Dark Aero'] :is(.primary, button[aria-current='page'], button[aria-pressed='true']),
+body[data-theme='Dark Aero'] :is(#toolbar, #vbar, #strip) button[aria-pressed='true'] {
+  background: var(--active);
+  color: #fff;
+  border-color: #70e4ff;
+  box-shadow:
+    inset 0 1px #dcfbff61,
+    inset 0 -1px #53e6ff36;
+}
+body[data-theme='Dark Aero'] :is(#actions, #vtop, .react) .save[aria-pressed='true'] {
+  background: linear-gradient(#743551, #50243c 47%, #381427 51%, #5a1836);
+  border-color: #ff8db9;
+  color: #ffe2ef;
+}
+body[data-theme='Dark Aero'] :is(#history .orb, #utils button, #vbar .orb) {
+  background:
+    radial-gradient(ellipse at 50% 117%, #24ceeea8, transparent 52%),
+    linear-gradient(#5094b8, #1f557a 45%, #072644 49%, #043151 80%, #097592);
+  color: #f4fdff;
+  border-color: #83dcff;
+  box-shadow:
+    inset 0 1px 1px #c1faff99,
+    0 0 0 1px #031421,
+    0 2px 4px #000a;
+}
+body[data-theme='Dark Aero'] :is(#history, #utils, #vbar) .ico {
+  filter: drop-shadow(0 1px 1px #00152a);
+}
+body[data-theme='Dark Aero'] :is(#history .orb, #utils button, #vbar .orb):not(:disabled):hover {
+  color: white;
+  filter: brightness(1.13);
+  border-color: #ceffff;
+}
+body[data-theme='Dark Aero'] button:not(:disabled):active {
+  box-shadow: inset 0 2px 4px #000a;
+}
+body[data-theme='Dark Aero'] :focus-visible:not(#viewer) {
+  outline: 3px solid #9af7ff;
+  outline-offset: -3px;
+  box-shadow: 0 0 0 2px #02121e !important;
+}
+body[data-theme='Dark Aero'] :is(.open, #strip button, input[type='checkbox']):focus-visible {
+  outline-offset: 1px;
+}
+body[data-theme='Dark Aero'] ::selection {
+  background: #8be5ff;
+  color: #04121e;
+}
+body[data-theme='Dark Aero'] :is(#scroll, #strip, nav, .fields) {
+  scrollbar-color: #719cb6 #08121d;
+}
+body[data-theme='Dark Aero'] ::-webkit-scrollbar-track {
+  background: #08121d;
+}
+body[data-theme='Dark Aero'] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(100deg, #a5d2e6, #58839f 52%, #75a3be);
+  border: 2px solid #08121d;
+  border-radius: 6px;
+}
+@media (prefers-contrast: more) {
+  body[data-theme='Dark Aero'] {
+    --ink: #fff;
+    --muted: #e1f1ff;
+    --accent: #adf6ff;
+    --paper: #040911;
+    --print: #080f18;
+    --rim: #ccf4ff;
+    --rule: #91b7ca;
+  }
+  body[data-theme='Dark Aero'] :is(nav, main, .print) {
+    border-color: var(--rim);
+  }
+}
+
+/* Keep Download alongside Save even at the smallest thumbnail size. */
+.print {
+  container-type: inline-size;
+}
+@container (max-width: 220px) {
+  .react button span {
+    display: none;
+  }
+  .react button {
+    padding-inline: 3px;
+    min-width: 24px;
+  }
+}
+@media (min-width: 990px) {
+  #utils .settingsButton {
+    width: auto;
+    padding-inline: 12px;
+    border-radius: 17px;
+    gap: 6px;
+    font-weight: 600;
+  }
+}
+@media (max-width: 989px) {
+  .settingsButton span {
+    display: none;
+  }
+}
+@media (max-width: 780px) {
+  .list .react {
+    display: flex;
+  }
+  .list .react button {
+    padding-inline: 4px;
+  }
+  .list .react span {
+    display: none;
+  }
+  #vtop .rate span {
+    display: none;
+  }
+}
+.settings.wide {
+  width: min(550px, 94vw);
+}
+.settingsTabs {
+  display: flex;
+  gap: 2px;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+.settingsTabs .command {
+  flex: auto;
+  padding-inline: 8px;
+  font-weight: 550;
+}
+.settings [data-panel] {
+  min-height: min(260px, 43vh);
+}
+.settings [data-panel] h3 {
+  margin-top: 12px;
+}
+#folderPath {
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  padding: 9px;
+  background: var(--ice);
+  user-select: text;
+}
+.rangeEnds {
+  margin-left: 40%;
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.9em;
+}

@@ -7,7 +7,7 @@ A personal picture browser for KDE. Energy 3, rhythm 2, motion 1. Pool blue #047
     Albums    Quick ratings and individual saves
     Selection and image size                         Scale
 
-The top and bottom edges frame a lake. A bright specular edge identifies raised buttons. A dark continuous command strip separates the sky from the paper prints so it stays readable in all five scenes. Keep typography compact and left aligned. Reserve the white mount for artwork and the central play orb for the viewer. A fast press confirms a choice. No perpetual animation.
+The top and bottom edges frame a lake. A bright specular edge identifies raised buttons. A dark continuous command strip separates the sky from the paper prints so it stays readable in all six scenes. Keep typography compact and left aligned. Reserve the white mount for artwork and the central play orb for the viewer. A fast press confirms a choice. No perpetual animation.
 
 The fat toolbars of ribbon-era software would take too much space from portrait art. Use a single command strip and let lesser-used commands live on the selection and its context menu. Collapse labels before reducing hit areas. Reuse the user's pink heart in the save control and the supplied cutout in KDE.
 

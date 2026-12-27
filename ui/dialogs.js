@@ -82,7 +82,12 @@ function web(url, label) {
   return url ? btn('link', 'link', label, 'command', '', true, 'data-url="' + esc(url) + '"') : ''
 }
 function detail(x) {
+  const estimate = predictions[x.id]
+  const reason = estimate?.reason
+    ? (estimate.score > 0 ? 'Positive match · ' : 'Lower match · ') + estimate.reason
+    : ''
   const facts = [
+    ['For you', reason],
     ['Artist', x.artist],
     ['Account', x.username],
     ['Publication', x.platform],
@@ -160,8 +165,8 @@ function edit(x) {
         .filter(Boolean)
       data.descriptive = false
       const entry = await invoke('update', { id: x.id, patch: data })
-      vectors.delete(x)
       Object.assign(x, entry)
+      await learn()
       if (viewing) viewerControls()
       else render()
     },
@@ -214,33 +219,148 @@ function collection() {
     },
   )
 }
-function settings() {
-  const themes = ['Classic Aero', 'Aquatic Dream', 'Cloud Nine', 'Sunset Aero', 'Midnight Aqua']
+const downloading = new Set()
+async function downloadArtwork(x) {
+  async function copy() {
+    if (downloading.has(x.id)) return
+    downloading.add(x.id)
+    try {
+      await writing
+      const file = await invoke('download', { id: x.id, permission: !!x.remote })
+      if (file) notify('Downloaded to ' + file, 5500)
+    } finally {
+      downloading.delete(x.id)
+    }
+  }
+  if (!x.remote) return copy()
+  if (s.offline) return notify('Online downloads are off in Settings.')
   show(
-    'Settings',
-    field('Background', options('theme', themes, s.theme)) +
+    'Download artwork',
+    '<h3>' +
+      esc(x.title) +
+      '</h3><p>' +
+      esc(x.artist) +
+      '</p><p>' +
+      esc(x.rights || 'Check the artist’s usage terms before making a copy.') +
+      '</p>' +
+      web(x.source, 'Original post') +
+      '<label class="check"><input type="checkbox" required> I have permission to download this artwork.</label>',
+    'Download',
+    copy,
+  )
+}
+function settingsSection(key) {
+  for (const tab of modal.querySelectorAll('[data-section]'))
+    tab.setAttribute('aria-pressed', tab.dataset.section === key)
+  for (const section of modal.querySelectorAll('[data-panel]'))
+    section.hidden = section.dataset.panel !== key
+}
+function settings() {
+  const themes = [
+    'Classic Aero',
+    'Aquatic Dream',
+    'Cloud Nine',
+    'Sunset Aero',
+    'Midnight Aqua',
+    'Dark Aero',
+  ]
+  const votes = items.filter((x) => s.votes[x.id] && !s.hidden.includes(x.id))
+  const likes = votes.filter((x) => s.votes[x.id] === 1).length
+  const sections = {
+    Appearance:
+      field('Theme', options('theme', themes, s.theme)) +
       field('Transparency', input('glass', s.glass, 'range', 'min="0" max="100"')) +
       field('Seconds per picture', input('interval', s.interval, 'number', 'min="2" max="3600" required')) +
       check('captions', 'Show artists under pictures') +
       check('motion', 'Use animations') +
-      check('sound', 'Play a water drop when rating or saving') +
+      check('sound', 'Play a water drop when rating or saving'),
+    'For you':
+      check('personalize', 'Learn from my Likes and Dislikes') +
+      '<p>' +
+      likes +
+      ' liked · ' +
+      (votes.length - likes) +
+      ' disliked</p>' +
+      '<p>Your computer learns which tags, moods, artists, characters and fandoms you like together. Rate a picture again to remove your vote. Hidden pictures, bookmarks and viewing history are excluded from training.</p>' +
+      field('Explore new interests', input('explore', s.explore, 'range', 'min="0" max="100" step="5"')) +
+      '<div class="rangeEnds"><span>Familiar</span><span>Adventurous</span></div>' +
+      '<p>Press Ctrl+R for a fresh selection from your library.</p>',
+    Downloads:
+      '<h3>Download folder</h3><p id="folderPath" aria-live="polite">' +
+      esc(s.downloadDir || defaultDownloadDir) +
+      '</p>' +
+      input('downloadDir', s.downloadDir, 'hidden') +
+      '<div class="links">' +
+      textBtn('pickDownloadDir', 'Choose folder…', 'album') +
+      textBtn('defaultDir', 'Use default') +
+      '</div>' +
+      check('askDownload', 'Choose a folder for each download') +
+      '<p>Download makes a full-size copy. If a filename is taken, YaoiGram adds a number. Save keeps a bookmark in your library.</p>',
+    Library:
       check('private', 'Private viewing. Pause history and forget the current view on exit.') +
       check('offline', 'Local pictures only. Skip online posts.') +
-      '<h3>Library</h3><div class="links">' +
+      '<h3>Backup and recovery</h3><div class="links">' +
       textBtn('folder', 'Open data folder', 'album') +
       textBtn('backup', 'Back up metadata') +
       textBtn('confirmRestore', 'Restore backup') +
-      '</div><p>Restore recovers local metadata, collections, ratings and settings. Copy the data folder separately to keep the original files and online catalog.</p>',
+      '</div><p>Restore recovers ratings, collections, local metadata and settings. Copy the data folder separately to keep originals and the online catalog.</p>',
+  }
+  const tabs = Object.keys(sections)
+    .map((key) =>
+      btn(
+        'prefsTab',
+        '',
+        key,
+        'command',
+        '',
+        true,
+        'data-section="' + key + '" aria-pressed="' + (key === 'Appearance') + '"',
+      ),
+    )
+    .join('')
+  const panels = Object.entries(sections)
+    .map(
+      ([k, v]) =>
+        '<section aria-label="' +
+        k +
+        '" data-panel="' +
+        k +
+        '" ' +
+        (k === 'Appearance' ? '' : 'hidden') +
+        '>' +
+        v +
+        '</section>',
+    )
+    .join('')
+  show(
+    'Settings',
+    '<div class="settingsTabs" role="group" aria-label="Settings sections">' + tabs + '</div>' + panels,
     'Apply settings',
-    (data) => {
-      for (const key of ['sound', 'captions', 'motion', 'private', 'offline']) s[key] = !!data[key]
+    async (data) => {
+      for (const key of ['sound', 'captions', 'motion', 'private', 'offline', 'personalize', 'askDownload'])
+        s[key] = !!data[key]
       s.interval = Math.max(2, Math.min(+data.interval, 3600))
       s.theme = data.theme
       s.glass = +data.glass
+      s.explore = +data.explore
+      s.downloadDir = data.downloadDir
+      await learn()
       render()
       ping()
     },
+    'wide settings',
   )
+  const form = $('form').elements
+  form.interval.oninvalid = () => settingsSection('Appearance')
+  form.theme.onchange = () => (document.body.dataset.theme = form.theme.value)
+  modal.addEventListener('close', () => (document.body.dataset.theme = s.theme), { once: true })
+}
+async function chooseDownloads(reset) {
+  const entry = $('form').elements.downloadDir
+  const folder = reset ? '' : await invoke('pickDownloadDir', entry.value)
+  if (folder === null || !entry.isConnected) return
+  entry.value = folder
+  $('folderPath').textContent = folder || defaultDownloadDir
 }
 function sources() {
   const buttons = [
@@ -310,15 +430,14 @@ function help() {
     ['+ / − or wheel', 'Zoom the viewer'],
     ['0', 'Fit to window'],
     ['1', 'Actual size'],
-    ['Ctrl + R', 'Open random artwork'],
-    ['F5', 'Refresh feed'],
+    ['Ctrl + R / F5', 'Refresh feed and mix suggestions'],
     ['? / F1', 'Keyboard shortcuts'],
   ]
   show(
     'Keyboard shortcuts',
     '<dl>' +
       keys.map(([k, v]) => '<dt><kbd>' + k + '</kbd></dt><dd>' + v + '</dd>').join('') +
-      '</dl><h3>For you</h3><p>Like and Dislike change the order of similar artists, tags, moods and fandoms on your next refresh. Click the rating again to clear it. Save keeps a picture in Saved without changing your ratings.</p><p>Refresh reloads the library and mixes the order. It draws from reviewed works and your imports. Your ratings stay on this computer.</p>',
+      '</dl><h3>For you</h3><p>Your Likes and Dislikes train a local model that learns which combinations of artists, tags, moods and fandoms you prefer. Control personalization in Settings. Click the rating again to clear it. Save keeps a picture in Saved without changing your ratings.</p><p>Refresh reloads the library and mixes the order. It draws from reviewed works and your imports. Your ratings stay on this computer.</p>',
   )
 }
 function dialogAction(action, el) {
@@ -348,6 +467,12 @@ function dialogAction(action, el) {
       break
     case 'link':
       return invoke('url', el.dataset.url)
+    case 'prefsTab':
+      settingsSection(el.dataset.section)
+      break
+    case 'pickDownloadDir':
+    case 'defaultDir':
+      return chooseDownloads(action === 'defaultDir')
     case 'settings':
       settings()
       break

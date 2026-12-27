@@ -50,6 +50,14 @@ pub fn valid(p: &Value) -> bool {
             .as_u64()
             .is_some_and(|n| (2..=3600).contains(&n))
         && p["size"].as_u64().is_some_and(|n| (155..=490).contains(&n))
+        && obj.get("downloadDir").is_none_or(|d| {
+            d.as_str().is_some_and(|s| {
+                s.is_empty() || (s.starts_with('/') && !s.contains('\0') && s.len() <= 4096)
+            })
+        })
+        && obj
+            .get("explore")
+            .is_none_or(|v| v.as_u64().is_some_and(|n| n <= 100))
         && p["seed"].is_u64()
         && p["scroll"].is_number()
         && p["glass"].as_u64().is_some_and(|v| v <= 100)
@@ -62,6 +70,8 @@ pub fn valid(p: &Value) -> bool {
             "shuffle",
             "strip",
             "offline",
+            "personalize",
+            "askDownload",
         ]
         .iter()
         .all(|key| obj.get(*key).is_none_or(Value::is_boolean))
@@ -83,6 +93,9 @@ mod tests {
         for (key, val) in [
             ("votes", json!({"a":9})),
             ("saved", Value::Null),
+            ("downloadDir", json!("../tmp")),
+            ("explore", json!(101)),
+            ("personalize", json!("yes")),
             ("collections", json!([{"id":"files","name":"a","ids":[]}])),
         ] {
             let mut v = sample();

@@ -135,6 +135,26 @@ impl Online {
             .get(&link(&self.records[n], "uri"))
             .cloned()
     }
+    pub async fn download(&self, id: &str) -> Result<(Value, Vec<u8>), String> {
+        let n = self
+            .records
+            .iter()
+            .position(|v| v["id"] == id)
+            .ok_or("Unknown post.")?;
+        *self.batches[n / 20].lock().await = None;
+        let bytes = self
+            .image(id, "full")
+            .await
+            .ok_or("The full image is unavailable. Check the original post or your connection.")?;
+        let record = &self.records[n];
+        if record["sha256"] != hex::encode(Sha256::digest(&bytes)) {
+            return Err(
+                "The image differs from the reviewed copy. Check the original post.".into(),
+            );
+        }
+        Ok((record.clone(), bytes))
+    }
+
     pub async fn image(&self, id: &str, kind: &str) -> Option<Vec<u8>> {
         let _permit = self.slots.acquire().await.ok()?;
         let n = self.records.iter().position(|v| v["id"] == id)?;

@@ -7,6 +7,10 @@ const initial = () => ({
   layout: 'masonry',
   size: 254,
   theme: 'Classic Aero',
+  downloadDir: '',
+  askDownload: false,
+  personalize: true,
+  explore: 25,
   captions: true,
   motion: true,
   glass: 82,
@@ -40,24 +44,6 @@ const norm = (v) =>
     .normalize('NFKC')
     .toLocaleLowerCase()
     .trim()
-const vectors = new WeakMap()
-function features(item) {
-  if (vectors.has(item)) return vectors.get(item)
-  const result = []
-  for (const [field, weight] of Object.entries({
-    artist: 2.4,
-    fandom: 1.8,
-    characters: 1.7,
-    tags: 1.45,
-    mood: 1.4,
-    orientation: 0.22,
-  })) {
-    for (const v of new Set([item[field]].flat().map(norm).filter(Boolean)))
-      result.push([field + '=' + v, weight])
-  }
-  vectors.set(item, result)
-  return result
-}
 function mix(id, seed) {
   let h = 2166136261
   for (const c of id + '#' + seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619)
@@ -65,7 +51,7 @@ function mix(id, seed) {
   h = Math.imul(h ^ (h >>> 15), 0x846ca68b)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
 }
-function feed(items, s) {
+function feed(items, s, predictions = {}, previous = []) {
   const p = s.page,
     f = s.filter,
     member = s.collections.find((a) => a.id === p)
@@ -88,7 +74,6 @@ function feed(items, s) {
   })
   const sort = s.sort === 'auto' ? (p === 'home' ? 'personal' : order ? 'order' : 'added') : s.sort
   if (sort === 'personal') {
-    const profile = new Map()
     // On first launch show the reviewed opening sequence, interleaved with local pictures.
     if (s.seed === 1 && !Object.keys(s.votes).length && p === 'home' && !s.query && !filters.length) {
       const local = rows.filter((x) => !x.remote),
@@ -97,18 +82,25 @@ function feed(items, s) {
       while (online.length || local.length) opening.push(...online.splice(0, 4), ...local.splice(0, 1))
       return opening
     }
-    for (const x of items) {
-      const vote = s.votes[x.id]
-      if (!vote || s.hidden.includes(x.id)) continue
-      for (const [k] of features(x)) profile.set(k, (profile.get(k) || 0) + vote)
+    const last = new Set(previous)
+    const explore = s.explore / 100
+    const scores = new Map()
+    for (const x of rows) {
+      const model = s.personalize && predictions[x.id]
+      const interest = model ? Math.tanh(model.score / 2) : 0
+      const novelty = model ? model.novelty : 1
+      const jitter = mix(x.id, s.seed) * (0.12 + explore * (0.5 + novelty))
+      const feedback = s.votes[x.id] === -1 ? 10 : s.votes[x.id] === 1 ? 3.5 : 0
+      scores.set(
+        x.id,
+        interest +
+          jitter +
+          explore * novelty -
+          feedback -
+          (recent.has(x.id) ? 0.35 : 0) -
+          (last.has(x.id) ? 1.3 : 0),
+      )
     }
-    // Saturation keeps one frequently rated tag from drowning out other interests.
-    const score = (x) =>
-      features(x).reduce((v, [k, w]) => v + w * Math.tanh((profile.get(k) || 0) / 2), 0) +
-      mix(x.id, s.seed) * 1.3 -
-      (recent.has(x.id) ? 0.65 : 0) -
-      (s.votes[x.id] === -1 ? 100 : s.votes[x.id] === 1 ? 3 : 0)
-    const scores = new Map(rows.map((x) => [x.id, score(x)]))
     return rows.sort((a, b) => scores.get(b.id) - scores.get(a.id))
   }
   const key =

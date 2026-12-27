@@ -4,6 +4,11 @@ const $ = byId,
 const sc = $('scroll'),
   wall = $('wall'),
   modal = $('modal')
+let predictions = {},
+  previous = [],
+  generation = 0,
+  training = Promise.resolve(),
+  defaultDownloadDir = ''
 let s = initial(),
   items = [],
   rows = [],
@@ -73,10 +78,10 @@ function renderTop() {
   $('history').innerHTML =
     btn('back', 'back', 'Back', 'orb') +
     btn('forward', 'next', 'Forward', 'orb') +
-    btn('refresh', 'refresh', 'Refresh feed', 'orb refresh')
+    btn('refresh', 'refresh', 'Refresh feed (Ctrl+R or F5)', 'orb refresh')
   $('utils').innerHTML =
     btn('fullscreen', 'expand', 'Fullscreen (F11)') +
-    btn('settings', 'settings', 'Settings') +
+    btn('settings', 'settings', 'Settings', 'settingsButton', '', true) +
     btn('help', 'help', 'Keyboard shortcuts')
   $('search').parentElement.insertAdjacentHTML('beforeend', icon('search'))
   $('toolbar').innerHTML =
@@ -109,7 +114,8 @@ function renderTop() {
       .map(([k, v]) => '<option value="' + k + '">' + v + '</option>')
       .join('') +
     '</select></label>'
-  $('sort').onchange = (e) => {
+  $('sort').onchange = async (e) => {
+    await training
     s.sort = e.target.value
     if (s.sort === 'random') s.seed++
     render(0)
@@ -169,19 +175,21 @@ function reactions(x, wide = false) {
     ['dislike', 'dislike', 'Dislike', s.votes[x.id] === -1],
     ['save', 'save', s.saved.includes(x.id) ? 'Saved' : 'Save', s.saved.includes(x.id)],
   ]
-  return parts
-    .map(([a, k, l, on]) =>
-      btn(
-        a,
-        k,
-        l,
-        'rate ' + a,
-        on ? (a === 'save' ? 'rose' : 'blue') : '',
-        wide || a === 'save',
-        'aria-pressed="' + on + '"',
-      ),
-    )
-    .join('')
+  return (
+    parts
+      .map(([a, k, l, on]) =>
+        btn(
+          a,
+          k,
+          l,
+          'rate ' + a,
+          on ? (a === 'save' ? 'rose' : 'blue') : '',
+          wide || a === 'save',
+          'aria-pressed="' + on + '"',
+        ),
+      )
+      .join('') + btn('download', 'download', 'Download', 'rate download', '', wide)
+  )
 }
 function selection() {
   const x = current()
@@ -333,7 +341,7 @@ function arrange(offset = s.scroll) {
 function render(offset = s.scroll, keepOrder = false) {
   appearance()
   nav()
-  const sorted = feed(items, s)
+  const sorted = feed(items, s, predictions, previous)
   if (keepOrder) {
     const position = new Map(rows.map((item, i) => [item.id, i]))
     sorted.sort((a, b) => (position.get(a.id) ?? Infinity) - (position.get(b.id) ?? Infinity))
@@ -374,6 +382,7 @@ const snapshot = () => ({
   sort: s.sort,
 })
 function go(page, filter = {}) {
+  previous = []
   past.push(snapshot())
   future = []
   Object.assign(s, { page, query: '', filter, sort: 'auto', selected: '' })
@@ -385,12 +394,27 @@ function travel(from, to) {
   Object.assign(s, from.pop())
   render()
 }
+function learn() {
+  const version = ++generation
+  predictions = {}
+  training = training
+    .then(async () => {
+      if (version !== generation || !s.personalize || !Object.keys(s.votes).length) return
+      const next = await invoke('learn', { votes: s.votes, hidden: s.hidden })
+      if (version === generation) predictions = next || {}
+    })
+    .catch(fail)
+  return training
+}
 async function reload(reset = false, refresh = false) {
   const data = await invoke(refresh ? 'refresh' : 'load')
+  defaultDownloadDir = data.defaultDownloadDir || 'System Downloads'
   items = data.items
   references = data.references
   if (data.warning) notify(data.warning, 8000)
   if (reset) s = { ...initial(), ...data.prefs }
+  if (reset) previous = []
+  await learn()
   ready = true
   render()
 }
@@ -404,6 +428,10 @@ async function sync(action) {
       epoch++
       s.seed++
       s.scroll = 0
+      previous =
+        s.page === 'home' || s.sort === 'personal'
+          ? rows.slice(0, Math.min(12, Math.floor(rows.length / 2))).map((x) => x.id)
+          : []
       if (s.page === 'home') s.sort = 'auto'
       s.selected = ''
       await reload(false, true)
@@ -446,6 +474,7 @@ async function sync(action) {
 }
 function react(action, id) {
   change(s, id, action)
+  if (action !== 'save') learn()
   ping()
   if (viewing) {
     viewerControls()
@@ -480,6 +509,7 @@ async function act(action, el) {
     return
   }
   if (Object.hasOwn(titles, action) || s.collections.some((c) => c.id === action)) {
+    await training
     go(action)
     return
   }
@@ -487,6 +517,7 @@ async function act(action, el) {
     react(action, s.selected)
     return
   }
+  if (action === 'download' && current()) return downloadArtwork(current())
   if (['files', 'backup', 'restore', 'refresh'].includes(action)) {
     if (modal.open) modal.close()
     await sync(action)
@@ -515,6 +546,7 @@ async function act(action, el) {
   if (action === 'hide') {
     modal.close()
     change(s, s.selected, 'hide')
+    await learn()
     if (viewing) closeViewer()
     else render()
     return
@@ -579,8 +611,15 @@ new ResizeObserver(() => {
   if (ready && !viewing) arrange()
 }).observe(sc)
 document.addEventListener('keydown', (e) => {
-  if (modal.open || !ready) return
   const k = e.key.toLowerCase()
+  if (k === 'f5' || (e.ctrlKey && k === 'r')) {
+    e.preventDefault()
+    if (modal.open || !ready || busy || e.repeat) return
+    if (viewing) closeViewer()
+    sync('refresh').catch(fail)
+    return
+  }
+  if (modal.open || !ready) return
   if (k === 'f11') {
     e.preventDefault()
     act('fullscreen').catch(fail)
@@ -600,16 +639,6 @@ document.addEventListener('keydown', (e) => {
   if (k === 'escape') {
     if (fullscreen) act('fullscreen').catch(fail)
     else if (viewing) closeViewer()
-    return
-  }
-  if (e.ctrlKey && k === 'r') {
-    e.preventDefault()
-    randomView()
-    return
-  }
-  if (k === 'f5' && !viewing) {
-    e.preventDefault()
-    sync('refresh').catch(fail)
     return
   }
   if (k === '?' || k === 'f1') {

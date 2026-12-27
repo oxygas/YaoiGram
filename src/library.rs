@@ -402,6 +402,18 @@ impl Fingerprint {
     }
 }
 
+pub fn original_bytes(root: &Path, id: &str) -> Result<(Value, Vec<u8>)> {
+    let row = rows(root)?
+        .into_iter()
+        .find(|row| field(row, "id") == id)
+        .ok_or("That picture is no longer in the gallery.")?;
+    let data = read_image(&original(root, &row))?;
+    if digest(&data) != field(&row, "hash") {
+        return Err("The original file has changed. Check the library before downloading.".into());
+    }
+    Ok((row, data))
+}
+
 fn read_image(path: &Path) -> Result<Vec<u8>> {
     if !path.is_absolute() || !present(path) {
         return Err("Choose a local image up to 128 MiB.".into());
@@ -650,6 +662,11 @@ mod tests {
         let id = field(&row, "id");
         let original = media(&f.root, id, "full").unwrap();
         let thumb = media(&f.root, id, "thumb").unwrap();
+        assert_eq!(
+            original_bytes(&f.root, id).unwrap().1,
+            fs::read(&f.png).unwrap()
+        );
+        assert!(original_bytes(&f.root, "../pattern.png").is_err());
         assert_eq!(fs::read(&original).unwrap(), fs::read(&f.png).unwrap());
         assert_eq!(
             image::guess_format(&fs::read(thumb).unwrap()).unwrap(),

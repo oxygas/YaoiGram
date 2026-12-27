@@ -1,6 +1,7 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
 const { feed, initial, change } = require('../ui/feed.js')
+const train = require('./model.cjs')
 const works = ['sun', 'rain', 'moon', 'mist', 'snow', 'fog'].map((id, i) => ({
   id,
   title: id,
@@ -14,13 +15,15 @@ test('likes and dislikes change unseen matches without changing bookmarks', () =
   change(s, 'sun', 'like')
   change(s, 'rain', 'dislike')
   assert.deepEqual(s.saved, ['sun'])
+  const { predictions } = train(works, s)
+  assert.ok(predictions.moon.score > 0 && predictions.mist.score < 0)
   assert.deepEqual(
-    feed(works, s)
+    feed(works, s, predictions)
       .slice(0, 2)
       .map((x) => x.artist),
     ['B', 'B'],
   )
-  assert.equal(feed(works, s).at(-1).id, 'rain')
+  assert.equal(feed(works, s, predictions).at(-1).id, 'rain')
   change(s, 'sun', 'dislike')
   assert.equal(s.votes.sun, -1)
   change(s, 'sun', 'dislike')
@@ -46,4 +49,13 @@ test('refresh remixes ties, keeps hidden art out, preserves saved and liked list
     ['sun'],
   )
   assert.equal(feed(works, { ...s, query: 'sun clear' }).length, 1)
+})
+test('refresh rotates the first batch and paused personalization ignores predictions', () => {
+  const s = { ...initial(), seed: 2 }
+  const predictions = { sun: { score: 2, novelty: 0 } }
+  const next = feed(works, s, predictions, ['sun', 'rain'])
+  assert.ok(!['rain', 'sun'].includes(next[0].id))
+  assert.equal(feed(works, s, predictions)[0].id, 'sun')
+  s.personalize = false
+  assert.deepEqual(feed(works, s, predictions), feed(works, s))
 })

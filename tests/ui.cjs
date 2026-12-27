@@ -36,13 +36,21 @@ async function run() {
       }))
       let prefs,
         full = false
+      window.downloads = []
       window.__TAURI__ = {
         core: {
           invoke: async (_, args) => {
             switch (args.action) {
               case 'load':
               case 'refresh':
-                return { items: entries, prefs }
+                return { items: entries, prefs, defaultDownloadDir: '/default' }
+              case 'learn':
+                return { a2: { score: 1, novelty: 0.4, reason: 'test' } }
+              case 'pickDownloadDir':
+                return '/chosen'
+              case 'download':
+                window.downloads.push(args.value)
+                return '/chosen/test.png'
               case 'save':
                 prefs = structuredClone(args.value)
                 break
@@ -72,6 +80,9 @@ async function run() {
     await check('article')
     assert.equal(await n(), '500 pictures')
     assert.ok((await page.locator('article').count()) < 60)
+    await act('download')
+    assert.deepEqual(await page.evaluate(() => window.downloads), [{ id: 'a0', permission: false }])
+    assert.deepEqual(await page.evaluate(() => s.saved), [])
     await act('like')
     await act('save')
     await act('saved')
@@ -84,9 +95,15 @@ async function run() {
     await act('like')
     await act('home')
     await act('refresh')
+    const first = await find('article').getAttribute('data-id')
+    await key('Control+r')
+    await page.waitForFunction((id) => document.querySelector('article').dataset.id !== id, first)
+    assert.equal(await page.locator('#viewer').isVisible(), false)
     const before = await find('article').getAttribute('data-id')
     await act('open')
     await check('#viewer')
+    await click('#vtop [data-act=download]')
+    assert.equal(await page.evaluate(() => window.downloads.at(-1).id), before)
     await key('ArrowRight')
     await key('1')
     await key('0')
@@ -102,6 +119,19 @@ async function run() {
     await key('Escape')
     await key('Escape')
     assert.equal(await find('article').getAttribute('data-id'), before)
+    await page.evaluate(() => {
+      current().remote = true
+    })
+    await click('#actions [data-act=download]')
+    await check('dialog')
+    await click('button[type=submit]')
+    assert.equal(await page.evaluate(() => window.downloads.length), 2)
+    await click('#form input[required]')
+    await click('button[type=submit]')
+    assert.deepEqual(await page.evaluate(() => window.downloads.at(-1)), { id: before, permission: true })
+    await page.evaluate(() => {
+      current().remote = false
+    })
     await act('recent')
     assert.ok((await n()).startsWith('2') || (await n()).startsWith('3'))
     await act('all')
@@ -158,10 +188,30 @@ async function run() {
     await act('panel')
     await act('panel')
     await act('settings')
-    await click('[name=private]')
+    await page.selectOption('[name=theme]', 'Dark Aero')
+    assert.equal(await page.getAttribute('body', 'data-theme'), 'Dark Aero')
+    await key('Escape')
+    await page.waitForFunction(() => document.body.dataset.theme === 'Classic Aero')
+    await act('settings')
     await click('[name=motion]')
+    await click('[data-section=Downloads]')
+    await act('pickDownloadDir')
+    assert.equal(await find('#folderPath').textContent(), '/chosen')
+    await act('defaultDir')
+    assert.equal(await find('#folderPath').textContent(), '/default')
+    await act('pickDownloadDir')
+    await click('[name=askDownload]')
+    await click('[data-section="For you"]')
+    await click('[name=personalize]')
+    await click('[data-section=Library]')
+    await click('[name=private]')
     await click('button[type=submit]')
     assert.ok((await n()).includes('Private'))
+    assert.deepEqual(await page.evaluate(() => [s.downloadDir, s.askDownload, s.personalize]), [
+      '/chosen',
+      true,
+      false,
+    ])
     const history = await page.evaluate(() => s.recent)
     await act('open')
     await key('ArrowRight')
@@ -176,7 +226,14 @@ async function run() {
       [2560, 1440],
       [3840, 2160],
     ]
-    for (const theme of ['Classic Aero', 'Aquatic Dream', 'Cloud Nine', 'Sunset Aero', 'Midnight Aqua']) {
+    for (const theme of [
+      'Classic Aero',
+      'Aquatic Dream',
+      'Cloud Nine',
+      'Sunset Aero',
+      'Midnight Aqua',
+      'Dark Aero',
+    ]) {
       await act('settings')
       await page.selectOption('[name=theme]', theme)
       await click('button[type=submit]')
@@ -200,6 +257,23 @@ async function run() {
         }
       }
     }
+    await page.setViewportSize({ width: 620, height: 430 })
+    await page.evaluate(() => {
+      const input = document.getElementById('size')
+      input.value = '155'
+      input.dispatchEvent(new Event('input'))
+    })
+    for (const mode of ['list', 'grid', 'masonry', 'film']) {
+      await act(mode)
+      const overflow = await page.evaluate(() =>
+        [...document.querySelectorAll('header,footer,.react,#toolbar,.section')]
+          .filter((el) => el.scrollWidth > el.clientWidth + 1 || el.scrollHeight > el.clientHeight + 1)
+          .map((el) => el.className || el.id || el.nodeName),
+      )
+      assert.deepEqual(overflow, [], mode + ' at minimum window and picture size')
+      cases++
+    }
+    await page.setViewportSize({ width: 1366, height: 768 })
     await page.addScriptTag({ path: require.resolve('axe-core/axe.min.js') })
     const violations = await page.evaluate(async () =>
       (await axe.run({ runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa'] } })).violations.map((v) => [
@@ -209,6 +283,7 @@ async function run() {
     )
     console.log(JSON.stringify({ cases, violations, errors }))
     assert.deepEqual(errors, [])
+    assert.deepEqual(violations, [])
   } finally {
     await browser.close()
   }
