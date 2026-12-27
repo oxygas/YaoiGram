@@ -1,4 +1,5 @@
 mod library;
+mod preferences;
 mod remote;
 use serde_json::{json, Value};
 use std::{
@@ -87,7 +88,7 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
             let mut entries = library::list(root)?;
             entries.extend(db.online.list());
             Ok(
-                json!({"items":entries,"prefs":read(&state)?,"references":root.join("Pinterest").is_dir()}),
+                json!({"items":entries,"prefs":read(&state)?,"warning":db.online.warning,"references":root.join("Pinterest").is_dir()}),
             )
         }
         "url" => link(v.as_str().unwrap_or_default()),
@@ -104,7 +105,7 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
         }
         "save" => {
             let _guard = db.writing.lock().map_err(error)?;
-            if !v.is_object() {
+            if !preferences::valid(&v) {
                 return Err("Invalid preferences".into());
             }
             write(&state, &v)?;
@@ -155,7 +156,7 @@ fn command(app: &tauri::AppHandle, db: &Gallery, action: &str, v: Value) -> Resu
             };
             let _guard = db.writing.lock().map_err(error)?;
             let backup = read(Path::new(&file))?;
-            if backup["yaoigram"] != 1 || !backup["prefs"].is_object() {
+            if backup["yaoigram"] != 1 || !preferences::valid(&backup["prefs"]) {
                 return Err("Select a YaoiGram backup.".into());
             }
             let previous = root.join("before-restore.json");
@@ -218,14 +219,15 @@ async fn media(db: Arc<Gallery>, path: String) -> Option<Vec<u8>> {
     .ok()?
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = env::var_os("XDG_DATA_HOME")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env::var_os("HOME").unwrap()).join(".local/share"))
+        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
+        .ok_or("No data directory available")?
         .join("yaoigram");
-    fs::create_dir_all(&root).expect("Cannot create gallery folder");
+    fs::create_dir_all(&root)?;
     let _ = fs::set_permissions(&root, fs::Permissions::from_mode(0o700));
-    let online = remote::Online::load(&root).expect("Unable to read remote catalog");
+    let online = remote::Online::load(&root)?;
     let db = Arc::new(Gallery {
         root,
         online,
@@ -263,18 +265,20 @@ fn main() {
                             },
                         )
                         .body(data)
-                        .unwrap(),
+                        .unwrap_or_default(),
                 );
             });
         })
         .setup(|app| {
             let file = app.state::<Arc<Gallery>>().root.join("desktop.png");
             if let Ok(icon) = tauri::image::Image::from_path(file) {
-                app.get_webview_window("main").unwrap().set_icon(icon)?;
+                if let Some(window) = app.get_webview_window("main") {
+                    window.set_icon(icon)?;
+                }
             }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![desktop])
-        .run(tauri::generate_context!())
-        .expect("YaoiGram could not start");
+        .run(tauri::generate_context!())?;
+    Ok(())
 }

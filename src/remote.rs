@@ -7,10 +7,12 @@ use std::{
 };
 use tokio::sync::{Mutex, Semaphore};
 
+type PostBatch = Mutex<Option<(Instant, HashMap<String, Value>)>>;
 pub struct Online {
+    pub warning: Option<String>,
     client: reqwest::Client,
     records: Vec<Value>,
-    batches: Vec<Mutex<Option<(Instant, HashMap<String, Value>)>>>,
+    batches: Vec<PostBatch>,
     slots: Semaphore,
 }
 
@@ -21,9 +23,27 @@ fn link(v: &Value, name: &str) -> String {
 impl Online {
     pub fn load(root: &Path) -> Result<Self, String> {
         let file = root.join("remote.json");
+        let mut warning = None;
         let mut records: Vec<Value> = if file.exists() {
-            serde_json::from_slice(&std::fs::read(file).map_err(|e| e.to_string())?)
-                .map_err(|e| e.to_string())?
+            std::fs::read(&file)
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Vec<Value>>(&bytes).ok())
+                .filter(|rows| {
+                    rows.iter().all(|row| {
+                        row["uri"]
+                            .as_str()
+                            .is_some_and(|s| s.starts_with("at://did:"))
+                            && row["title"].is_string()
+                            && row["tags"].is_array()
+                    })
+                })
+                .unwrap_or_else(|| {
+                    warning = Some(
+                        "The online catalog could not be read. Local artwork is still available."
+                            .into(),
+                    );
+                    vec![]
+                })
         } else {
             vec![]
         };
@@ -48,7 +68,7 @@ impl Online {
                 "Square"
             });
             if x["added"].is_null() {
-                x["added"] = x["date"].clone()
+                x["added"] = Value::Null
             }
         }
         let client = reqwest::Client::builder()
@@ -58,6 +78,7 @@ impl Online {
             .map_err(|e| e.to_string())?;
         let batches = records.chunks(20).map(|_| Mutex::new(None)).collect();
         Ok(Self {
+            warning,
             client,
             records,
             batches,
@@ -75,10 +96,9 @@ impl Online {
     async fn post(&self, n: usize) -> Option<Value> {
         let b = n / 20;
         let mut batch = self.batches[b].lock().await;
-        if batch
-            .as_ref()
-            .is_none_or(|(t, _)| t.elapsed().as_secs() > 300)
-        {
+        if batch.as_ref().is_none_or(|(t, posts)| {
+            t.elapsed().as_secs() > if posts.is_empty() { 20 } else { 300 }
+        }) {
             let query: Vec<_> = self
                 .records
                 .iter()
@@ -86,6 +106,8 @@ impl Online {
                 .take(20)
                 .map(|x| ("uris", link(x, "uri")))
                 .collect();
+            // A failed batch should not cause every queued thumbnail to retry it.
+            *batch = Some((Instant::now(), HashMap::new()));
             let reply = self
                 .client
                 .get("https://api.bsky.app/xrpc/app.bsky.feed.getPosts")

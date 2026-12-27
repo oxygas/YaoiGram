@@ -99,13 +99,16 @@ fn extension(format: &str) -> Result<&str> {
     }
 }
 
-fn validate(data: Value) -> Result<Vec<Value>> {
+fn validate(mut data: Value) -> Result<Vec<Value>> {
     if data["version"] != 1 || !data["items"].is_array() {
         return Err("Unknown library format.".into());
     }
     let mut hashes = HashSet::new();
     let mut ids = HashSet::new();
-    for row in data["items"].as_array().unwrap() {
+    let items = data["items"]
+        .as_array_mut()
+        .ok_or("Missing gallery items")?;
+    for row in items.iter() {
         let hash = field(row, "hash");
         let id = field(row, "id");
         let ext = extension(field(row, "format"))?;
@@ -118,8 +121,7 @@ fn validate(data: Value) -> Result<Vec<Value>> {
             return Err("A library identifier or filename is invalid or repeated.".into());
         }
     }
-    let mut data = data;
-    Ok(std::mem::take(data["items"].as_array_mut().unwrap()))
+    Ok(std::mem::take(items))
 }
 
 fn rows(root: &Path) -> Result<Vec<Value>> {
